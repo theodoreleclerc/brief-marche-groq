@@ -127,7 +127,7 @@ def rediger_synthese(brief: BriefState, client=None) -> str:
             config=genai.types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.2,
-                max_output_tokens=2500,
+                max_output_tokens=8000,
             ),
         )
         return response.text.strip()
