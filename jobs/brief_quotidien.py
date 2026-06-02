@@ -29,6 +29,7 @@ from src.selection import selectionner_movers, deduire_selection
 from src.synthese import rediger_synthese
 from src.email_sender import envoyer_brief, deja_envoye
 from src.calendrier import est_jour_bourse
+from src.macro import fetch_macro
 
 logging.basicConfig(
     level=logging.INFO,
@@ -112,6 +113,10 @@ async def run(session: str, dry_run: bool, force: bool):
             if t.ticker in news_map:
                 t.news = news_map[t.ticker]
                 logger.info(f"  {t.ticker}: {len(t.news)} news")
+
+    # ── Étape 4.5 : Macro ────────────────────────────────────────────────────
+    logger.info("Fetch données macro...")
+    brief.macro = await fetch_macro(tavily_client)
 
     # ── Étape 5 : Synthèse Groq ───────────────────────────────────────────────
     logger.info("Rédaction de la synthèse (Groq)...")

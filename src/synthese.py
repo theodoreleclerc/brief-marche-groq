@@ -32,6 +32,41 @@ def _formater_ticker(t: TickerState) -> str:
     )
 
 
+def _formater_macro(macro) -> str:
+    if not macro:
+        return ""
+    lignes = ["\n=== MACROÉCONOMIE ==="]
+
+    par_groupe = {}
+    for ind in macro.indicateurs:
+        par_groupe.setdefault(ind.groupe, []).append(ind)
+
+    labels = {
+        "taux": "Taux souverains",
+        "stress": "Stress de marché",
+        "devises": "Devises",
+        "matieres": "Matières premières",
+    }
+    for groupe, label in labels.items():
+        inds = par_groupe.get(groupe, [])
+        lignes.append(f"\n{label}:")
+        for ind in inds:
+            if ind.est_valide:
+                var = f" ({'+' if ind.variation_pct >= 0 else ''}{ind.variation_pct:.2f}%)" if ind.variation_pct is not None else ""
+                lignes.append(f"  {ind.nom}: {ind.valeur:.4g}{' ' + ind.unite if ind.unite else ''}{var}")
+            else:
+                lignes.append(f"  {ind.nom}: indisponible")
+
+    if macro.narratif_bc:
+        lignes.append(f"\nBanques centrales (sources web):\n{macro.narratif_bc[:600]}")
+    if macro.narratif_eco:
+        lignes.append(f"\nDonnées macro récentes (sources web):\n{macro.narratif_eco[:600]}")
+    if macro.calendrier:
+        lignes.append(f"\nCalendrier économique:\n{macro.calendrier[:400]}")
+
+    return "\n".join(lignes)
+
+
 def _construire_prompt(brief: BriefState) -> str:
     from datetime import date
     session_label = "ouverture de marché" if brief.session == "morning" else "mi-séance"
@@ -62,12 +97,15 @@ def _construire_prompt(brief: BriefState) -> str:
         for t in brief.positions_alertes:
             sections.append(_formater_ticker(t))
 
+    sections.append(_formater_macro(brief.macro))
+
     sections.append(
-        "\nRédige un brief structuré en 3 parties :\n"
+        "\nRédige un brief structuré en 4 parties :\n"
         "1. Contexte général (2-3 phrases sur les indices)\n"
         "2. Mouvements notables (une ligne par valeur avec le catalyseur EXPLICITEMENT lié à cette société, ou 'Pas de catalyseur clair identifié')\n"
         "3. Points d'attention positions (uniquement si alertes)\n"
-        "\nLongueur cible : 250-400 mots. Sois honnête : mieux vaut 'Pas de catalyseur' que forcer un lien inexact."
+        "4. Synthèse macro (3-5 lignes) : ce qui bouge dans les taux/devises/matières premières, pourquoi, et l'implication pour les marchés actions\n"
+        "\nLongueur cible : 350-500 mots. Sois honnête : mieux vaut 'Pas de catalyseur' que forcer un lien inexact."
     )
 
     return "\n".join(sections)
@@ -85,7 +123,7 @@ def rediger_synthese(brief: BriefState, client: Groq) -> str:
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
-            max_tokens=1000,
+            max_tokens=1500,
         )
         return response.choices[0].message.content.strip()
     except Exception as e:

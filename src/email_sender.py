@@ -111,6 +111,44 @@ def _construire_html(brief: BriefState) -> str:
     toutes_valeurs = brief.top_hausse + brief.top_baisse + brief.positions_alertes
     sources_html = bloc_sources(toutes_valeurs)
 
+    # ── Section Macroéconomie ──────────────────────────────────────────────────
+    macro_html = ""
+    if brief.macro:
+        def _lignes_groupe(groupe):
+            rows = ""
+            for ind in brief.macro.indicateurs:
+                if ind.groupe != groupe:
+                    continue
+                if ind.est_valide:
+                    couleur = "#16a34a" if (ind.variation_pct or 0) >= 0 else "#dc2626"
+                    signe = "+" if (ind.variation_pct or 0) >= 0 else ""
+                    var = f"<span style='color:{couleur}'>{signe}{ind.variation_pct:.2f}%</span>" if ind.variation_pct is not None else ""
+                    unite = f" {ind.unite}" if ind.unite else ""
+                    rows += f"<tr><td>{ind.nom}</td><td><b>{ind.valeur:.4g}{unite}</b></td><td>{var}</td></tr>"
+                else:
+                    rows += f"<tr><td>{ind.nom}</td><td colspan='2' style='color:#888'>indisponible</td></tr>"
+            return rows
+
+        def _table_macro(titre, groupe):
+            rows = _lignes_groupe(groupe)
+            if not rows:
+                return ""
+            return (
+                f"<b>{titre}</b>"
+                f"<table border='0' cellpadding='4' style='border-collapse:collapse;margin-bottom:8px'>"
+                f"{rows}</table>"
+            )
+
+        macro_html = (
+            "<hr><h3>Macroéconomie</h3>"
+            "<div style='display:flex;flex-wrap:wrap;gap:20px'>"
+            f"<div>{_table_macro('Taux souverains US', 'taux')}</div>"
+            f"<div>{_table_macro('Devises', 'devises')}</div>"
+            f"<div>{_table_macro('Matières premières', 'matieres')}</div>"
+            f"<div>{_table_macro('Stress', 'stress')}</div>"
+            "</div>"
+        )
+
     return f"""<!DOCTYPE html>
 <html><body style="font-family:Arial,sans-serif;max-width:700px;margin:auto">
 <h2 style="color:#1e3a5f">Brief Marché — {session_label} — {date_str}</h2>
@@ -128,6 +166,7 @@ def _construire_html(brief: BriefState) -> str:
 {bloc_tickers(brief.top_baisse)}
 </table>
 {"<h3>⚠️ Alertes Positions</h3><table>" + bloc_tickers(brief.positions_alertes) + "</table>" if brief.positions_alertes else ""}
+{macro_html}
 <hr>
 <h3>Synthèse</h3>
 <p>{synthese_html}</p>

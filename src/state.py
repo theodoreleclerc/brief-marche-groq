@@ -1,6 +1,9 @@
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 from datetime import date
+
+if TYPE_CHECKING:
+    from src.macro import MacroData
 
 
 @dataclass
@@ -27,5 +30,6 @@ class BriefState:
     top_hausse: list[TickerState] = field(default_factory=list)
     top_baisse: list[TickerState] = field(default_factory=list)
     positions_alertes: list[TickerState] = field(default_factory=list)
+    macro: Optional[object] = None   # MacroData
     synthese_texte: str = ""
     dry_run: bool = False
