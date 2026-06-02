@@ -80,7 +80,36 @@ def _construire_html(brief: BriefState) -> str:
             )
         return rows
 
+    def bloc_sources(tickers):
+        toutes = [t for t in tickers if t.est_valide and t.news]
+        if not toutes:
+            return ""
+        html = ""
+        for t in toutes:
+            signe = "+" if t.variation_pct >= 0 else ""
+            couleur = "#16a34a" if t.variation_pct >= 0 else "#dc2626"
+            liens = ""
+            for n in t.news:
+                url = n.get("url", "")
+                titre = n.get("titre", "")
+                date = n.get("date", "")
+                date_str = f" <span style='color:#888'>({date})</span>" if date else ""
+                if url:
+                    liens += f"<li><a href='{url}' style='color:#1e3a5f'>{titre}</a>{date_str}</li>"
+                else:
+                    liens += f"<li>{titre}{date_str}</li>"
+            html += (
+                f"<div style='margin-bottom:10px'>"
+                f"<b>{t.nom}</b> <span style='color:{couleur}'>{signe}{t.variation_pct:.2f}%</span>"
+                f"<ul style='margin:4px 0 0 0;padding-left:18px;font-size:13px'>{liens}</ul>"
+                f"</div>"
+            )
+        return html
+
     synthese_html = brief.synthese_texte.replace("\n", "<br>")
+
+    toutes_valeurs = brief.top_hausse + brief.top_baisse + brief.positions_alertes
+    sources_html = bloc_sources(toutes_valeurs)
 
     return f"""<!DOCTYPE html>
 <html><body style="font-family:Arial,sans-serif;max-width:700px;margin:auto">
@@ -102,6 +131,7 @@ def _construire_html(brief: BriefState) -> str:
 <hr>
 <h3>Synthèse</h3>
 <p>{synthese_html}</p>
+{f'<hr><h3>Sources</h3>{sources_html}' if sources_html else ''}
 <hr>
 <p style="font-size:11px;color:#888">Ce brief est fourni à titre informatif uniquement. Il ne constitue pas un conseil en investissement.</p>
 </body></html>"""
