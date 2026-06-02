@@ -1,0 +1,19 @@
+ticker,nom,poids_pct,seuil_alerte_pct
+MC.PA,LVMH,8.5,2.0
+AIR.PA,Airbus,6.2,2.5
+TTE.PA,TotalEnergies,5.8,2.0
+SAN.PA,Sanofi,4.9,2.0
+AAPL,Apple,7.1,2.5
+MSFT,Microsoft,6.8,2.5
+NVDA,Nvidia,5.3,3.0
+AMZN,Amazon,4.7,2.5
+BNP.PA,BNP Paribas,3.9,2.5
+SAF.PA,Safran,3.5,2.0
+OR.PA,L'Oréal,3.2,2.0
+SU.PA,Schneider Electric,3.1,2.0
+RMS.PA,Hermès,2.8,2.5
+DSY.PA,Dassault Systèmes,2.6,2.5
+EL.PA,EssilorLuxottica,2.4,2.0
+JPM,JPMorgan Chase,3.3,2.5
+LLY,Eli Lilly,2.9,3.0
+TSLA,Tesla,2.1,4.0

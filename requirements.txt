@@ -1,0 +1,9 @@
+groq>=0.13.0
+yfinance>=0.2.50
+tavily-python==0.3.9
+exchange-calendars==4.5.4
+python-dotenv==1.0.1
+pyyaml==6.0.2
+aiohttp==3.10.5
+pandas==2.2.3
+jinja2==3.1.4
