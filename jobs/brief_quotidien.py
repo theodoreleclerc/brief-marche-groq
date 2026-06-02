@@ -26,7 +26,7 @@ from src.donnees_marche import fetch_prix_univers
 from src.donnees_news import fetch_news_selection
 from src.selection import selectionner_movers, deduire_selection
 from src.synthese import rediger_synthese
-from src.email_sender import envoyer_brief, deja_envoye
+from src.email_sender import envoyer_brief, deja_envoye, renvoyer_dernier_brief
 from src.calendrier import est_jour_bourse
 from src.macro import fetch_macro
 
@@ -143,9 +143,13 @@ def main():
     parser.add_argument("session", choices=["morning", "afternoon"])
     parser.add_argument("--dry-run", action="store_true", help="Pas d'envoi email")
     parser.add_argument("--force", action="store_true", help="Ignore la déduplication")
+    parser.add_argument("--resend", action="store_true", help="Renvoie le dernier brief sans régénérer")
     args = parser.parse_args()
 
-    asyncio.run(run(args.session, args.dry_run, args.force))
+    if args.resend:
+        renvoyer_dernier_brief(args.session)
+    else:
+        asyncio.run(run(args.session, args.dry_run, args.force))
 
 
 if __name__ == "__main__":

@@ -23,9 +23,17 @@ def _init_db():
             date TEXT NOT NULL,
             session TEXT NOT NULL,
             envoye_a TEXT NOT NULL,
+            sujet TEXT,
+            html_contenu TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )"""
     )
+    # Migration : ajoute les colonnes si elles n'existent pas encore
+    for col, typ in [("sujet", "TEXT"), ("html_contenu", "TEXT")]:
+        try:
+            conn.execute(f"ALTER TABLE envois ADD COLUMN {col} {typ}")
+        except sqlite3.OperationalError:
+            pass
     conn.commit()
     conn.close()
 
@@ -41,12 +49,24 @@ def deja_envoye(date_brief: date, session: str) -> bool:
     return row is not None
 
 
-def _enregistrer_envoi(date_brief: date, session: str, destinataires: str):
+def get_dernier_brief(session: str) -> tuple[str, str] | None:
+    """Retourne (sujet, html) du dernier brief envoyé pour cette session, ou None."""
+    _init_db()
+    conn = sqlite3.connect(DB_PATH)
+    row = conn.execute(
+        "SELECT sujet, html_contenu FROM envois WHERE session=? AND html_contenu IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+        (session,),
+    ).fetchone()
+    conn.close()
+    return (row[0], row[1]) if row else None
+
+
+def _enregistrer_envoi(date_brief: date, session: str, destinataires: str, sujet: str = "", html: str = ""):
     _init_db()
     conn = sqlite3.connect(DB_PATH)
     conn.execute(
-        "INSERT INTO envois (date, session, envoye_a) VALUES (?,?,?)",
-        (date_brief.isoformat(), session, destinataires),
+        "INSERT INTO envois (date, session, envoye_a, sujet, html_contenu) VALUES (?,?,?,?,?)",
+        (date_brief.isoformat(), session, destinataires, sujet, html),
     )
     conn.commit()
     conn.close()
@@ -189,8 +209,37 @@ def envoyer_brief(brief: BriefState, force: bool = False) -> bool:
             s.starttls()
             s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
             s.sendmail(os.environ["SMTP_USER"], destinataires, msg.as_string())
-        _enregistrer_envoi(brief.date, brief.session, destinataires_str)
+        _enregistrer_envoi(brief.date, brief.session, destinataires_str, sujet=msg["Subject"], html=html)
         logger.info(f"Email envoyé à {destinataires_str}")
+        return True
+    except Exception as e:
+        logger.error(f"Erreur SMTP: {e}")
+        raise
+
+
+def renvoyer_dernier_brief(session: str) -> bool:
+    """Renvoie le dernier brief stocké sans régénérer le contenu."""
+    dernier = get_dernier_brief(session)
+    if not dernier:
+        logger.error(f"Aucun brief stocké pour la session '{session}'.")
+        return False
+
+    sujet, html = dernier
+    destinataires_str = os.environ["EMAIL_DESTINATAIRES"]
+    destinataires = [e.strip() for e in destinataires_str.split(",")]
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = sujet
+    msg["From"] = os.environ["SMTP_USER"]
+    msg["To"] = ", ".join(destinataires)
+    msg.attach(MIMEText(html, "html"))
+
+    try:
+        with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ["SMTP_PORT"])) as s:
+            s.starttls()
+            s.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
+            s.sendmail(os.environ["SMTP_USER"], destinataires, msg.as_string())
+        logger.info(f"Dernier brief renvoyé à {destinataires_str}")
         return True
     except Exception as e:
         logger.error(f"Erreur SMTP: {e}")
