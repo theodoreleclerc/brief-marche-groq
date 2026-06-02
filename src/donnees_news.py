@@ -1,6 +1,10 @@
 import asyncio
 import logging
+import urllib.request
+import urllib.parse
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 import yfinance as yf
 from src.state import TickerState
 
@@ -10,12 +14,11 @@ NEWS_MAX_AGE_DAYS = 7
 NEWS_MAX_RESULTS = 5
 
 
-def _fetch_news_sync(ticker: TickerState) -> TickerState:
+def _fetch_yfinance_news(ticker: str) -> list[dict]:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=NEWS_MAX_AGE_DAYS)
+    results = []
     try:
-        raw_news = yf.Ticker(ticker.ticker).news
-        cutoff = datetime.now(timezone.utc) - timedelta(days=NEWS_MAX_AGE_DAYS)
-        results = []
-        for n in raw_news:
+        for n in yf.Ticker(ticker).news:
             c = n.get("content", {})
             title = c.get("title", "")
             if not title:
@@ -38,10 +41,51 @@ def _fetch_news_sync(ticker: TickerState) -> TickerState:
             })
             if len(results) >= NEWS_MAX_RESULTS:
                 break
-        ticker.news = results
     except Exception as e:
-        logger.error(f"[{ticker.ticker}] Erreur fetch news: {e}")
-        ticker.news = []
+        logger.warning(f"yfinance news error for {ticker}: {e}")
+    return results
+
+
+def _fetch_google_news_rss(nom: str) -> list[dict]:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=NEWS_MAX_AGE_DAYS)
+    query = urllib.parse.quote(f"{nom} bourse action")
+    url = f"https://news.google.com/rss/search?q={query}&hl=fr&gl=FR&ceid=FR:fr"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            root = ET.fromstring(resp.read())
+        results = []
+        for item in root.findall("./channel/item")[:NEWS_MAX_RESULTS]:
+            title = item.findtext("title", "")
+            link = item.findtext("link", "")
+            pub = item.findtext("pubDate", "")
+            pub_dt = None
+            try:
+                pub_dt = parsedate_to_datetime(pub)
+            except Exception:
+                pass
+            if pub_dt and pub_dt < cutoff:
+                continue
+            date_str = pub_dt.strftime("%Y-%m-%d") if pub_dt else ""
+            results.append({
+                "titre": title,
+                "url": link,
+                "extrait": "",
+                "source": "Google News",
+                "date": date_str,
+            })
+        return results
+    except Exception as e:
+        logger.warning(f"Google News RSS error for {nom}: {e}")
+        return []
+
+
+def _fetch_news_sync(ticker: TickerState) -> TickerState:
+    news = _fetch_yfinance_news(ticker.ticker)
+    if not news:
+        logger.info(f"[{ticker.ticker}] Pas de news yfinance — fallback Google News RSS")
+        news = _fetch_google_news_rss(ticker.nom)
+    ticker.news = news
     return ticker
 
 
