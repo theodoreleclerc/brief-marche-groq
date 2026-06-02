@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import smtplib
 import logging
@@ -51,6 +52,26 @@ def _enregistrer_envoi(date_brief: date, session: str, destinataires: str):
     conn.close()
 
 
+def _markdown_vers_html(texte: str) -> str:
+    """Convertit markdown → HTML : liens inline, titres, gras, séparateurs."""
+    # Liens [texte](url)
+    texte = re.sub(
+        r'\[([^\]]+)\]\((https?://[^\)]+)\)',
+        r'<a href="\2" style="color:#1e3a5f;font-weight:bold">\1</a>',
+        texte,
+    )
+    # Titres ### et ##
+    texte = re.sub(r'^### (.+)$', r'<h3 style="color:#1e3a5f;margin-top:20px;margin-bottom:6px">\1</h3>', texte, flags=re.MULTILINE)
+    texte = re.sub(r'^## (.+)$',  r'<h2 style="color:#1e3a5f;margin-top:24px">\1</h2>', texte, flags=re.MULTILINE)
+    # Séparateurs ---
+    texte = re.sub(r'^\s*---+\s*$', '<hr style="border:none;border-top:1px solid #e0e0e0;margin:14px 0">', texte, flags=re.MULTILINE)
+    # Gras **texte**
+    texte = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', texte)
+    # Sauts de ligne
+    texte = texte.replace("\n", "<br>")
+    return texte
+
+
 def _construire_html(brief: BriefState) -> str:
     session_label = "Ouverture" if brief.session == "morning" else "Mi-séance"
     date_str = brief.date.strftime("%d/%m/%Y")
@@ -80,38 +101,7 @@ def _construire_html(brief: BriefState) -> str:
             )
         return rows
 
-    def bloc_sources(tickers):
-        toutes = [t for t in tickers if t.est_valide and t.news]
-        if not toutes:
-            return ""
-        html = ""
-        for t in toutes:
-            signe = "+" if t.variation_pct >= 0 else ""
-            couleur = "#16a34a" if t.variation_pct >= 0 else "#dc2626"
-            liens = ""
-            for n in t.news:
-                url = n.get("url", "")
-                titre = n.get("titre", "")
-                date = n.get("date", "")
-                date_str = f" <span style='color:#888'>({date})</span>" if date else ""
-                if url:
-                    liens += f"<li><a href='{url}' style='color:#1e3a5f'>{titre}</a>{date_str}</li>"
-                else:
-                    liens += f"<li>{titre}{date_str}</li>"
-            html += (
-                f"<div style='margin-bottom:10px'>"
-                f"<b>{t.nom}</b> <span style='color:{couleur}'>{signe}{t.variation_pct:.2f}%</span>"
-                f"<ul style='margin:4px 0 0 0;padding-left:18px;font-size:13px'>{liens}</ul>"
-                f"</div>"
-            )
-        return html
-
-    synthese_html = brief.synthese_texte.replace("\n", "<br>")
-
-    toutes_valeurs = brief.top_hausse + brief.top_baisse + brief.positions_alertes
-    sources_html = bloc_sources(toutes_valeurs)
-
-    # ── Section Macroéconomie ──────────────────────────────────────────────────
+    # ── Section Macroéconomie (tableaux de données) ───────────────────────────
     macro_html = ""
     if brief.macro:
         def _lignes_groupe(groupe):
@@ -134,13 +124,13 @@ def _construire_html(brief: BriefState) -> str:
             if not rows:
                 return ""
             return (
-                f"<b>{titre}</b>"
-                f"<table border='0' cellpadding='4' style='border-collapse:collapse;margin-bottom:8px'>"
+                f"<b style='font-size:13px'>{titre}</b>"
+                f"<table border='0' cellpadding='4' style='border-collapse:collapse;margin-bottom:8px;font-size:13px'>"
                 f"{rows}</table>"
             )
 
         macro_html = (
-            "<hr><h3>Macroéconomie</h3>"
+            "<hr><h3>Macroéconomie — Données temps réel</h3>"
             "<div style='display:flex;flex-wrap:wrap;gap:20px'>"
             f"<div>{_table_macro('Taux souverains US', 'taux')}</div>"
             f"<div>{_table_macro('Devises', 'devises')}</div>"
@@ -149,8 +139,10 @@ def _construire_html(brief: BriefState) -> str:
             "</div>"
         )
 
+    synthese_html = _markdown_vers_html(brief.synthese_texte)
+
     return f"""<!DOCTYPE html>
-<html><body style="font-family:Arial,sans-serif;max-width:700px;margin:auto">
+<html><body style="font-family:Arial,sans-serif;max-width:700px;margin:auto;line-height:1.6">
 <h2 style="color:#1e3a5f">Brief Marché — {session_label} — {date_str}</h2>
 <hr>
 <h3>Indices</h3>
@@ -165,12 +157,11 @@ def _construire_html(brief: BriefState) -> str:
 <table border="0" cellpadding="4" style="border-collapse:collapse">
 {bloc_tickers(brief.top_baisse)}
 </table>
-{"<h3>⚠️ Alertes Positions</h3><table>" + bloc_tickers(brief.positions_alertes) + "</table>" if brief.positions_alertes else ""}
+{"<h3>⚠️ Alertes Positions</h3><table border='0' cellpadding='4' style='border-collapse:collapse'>" + bloc_tickers(brief.positions_alertes) + "</table>" if brief.positions_alertes else ""}
 {macro_html}
 <hr>
-<h3>Synthèse</h3>
-<p>{synthese_html}</p>
-{f'<hr><h3>Sources</h3>{sources_html}' if sources_html else ''}
+<h3>Analyse</h3>
+{synthese_html}
 <hr>
 <p style="font-size:11px;color:#888">Ce brief est fourni à titre informatif uniquement. Il ne constitue pas un conseil en investissement.</p>
 </body></html>"""

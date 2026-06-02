@@ -5,16 +5,15 @@ from src.state import BriefState, TickerState
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """Tu es un analyste de marché senior qui rédige des briefs factuels pour un fonds d'investissement.
+SYSTEM_PROMPT = """Tu es un analyste de marché senior qui rédige des briefs détaillés pour un fonds d'investissement.
 
 Règles absolues :
 - Tu ne fais JAMAIS de recommandation d'achat ou de vente.
-- Une news n'est un catalyseur valide QUE si elle mentionne EXPLICITEMENT le nom de la société ou son ticker. Une news sur un concurrent, un client, ou le secteur en général n'est PAS un catalyseur direct.
-- Si les news disponibles ne mentionnent pas explicitement la société, tu écris : "Pas de catalyseur clair identifié."
-- Tu ne spécules JAMAIS sur des causes non documentées.
-- Tu vérifies la date des news : une news de plus de 3 jours n'explique pas un mouvement du jour.
-- Tu cites uniquement le titre de la news entre parenthèses, sans inventer de lien causal forcé.
-- Ton ton est factuel, concis, professionnel."""
+- CHAQUE action doit avoir une explication : utilise la news directe si disponible. Si aucune news directe, explique par le contexte sectoriel, macro ou technique en le précisant clairement ("mouvement sectoriel", "dans le sillage de X", "contexte macro défavorable").
+- Tu cites les sources avec des liens markdown inline : [titre de la news](url) — directement après le paragraphe concerné.
+- Tu ne spécules jamais sans appui : news, contexte sectoriel ou macro documenté seulement.
+- La section macro doit être COMPLÈTE et DÉVELOPPÉE : chaque sous-section listée doit être traitée avec les données chiffrées disponibles et leur implication.
+- Ton ton est factuel, précis, professionnel. Pas d'intro, pas d'outro."""
 
 
 def _formater_ticker(t: TickerState) -> str:
@@ -101,15 +100,25 @@ def _construire_prompt(brief: BriefState) -> str:
     sections.append(_formater_macro(brief.macro))
 
     sections.append(
-        "\nRédige un brief structuré en 4 parties :\n"
-        "1. Contexte général (2-3 phrases sur les indices)\n"
-        "2. Mouvements notables — pour CHAQUE valeur listée :\n"
-        "   - Cite le mouvement (+X%)\n"
-        "   - Explique en 2-3 phrases le catalyseur s'il est documenté dans les news, ou écris 'Pas de catalyseur clair identifié'\n"
-        "   - Cite le titre de la news entre parenthèses si pertinent\n"
-        "3. Points d'attention positions (uniquement si alertes, même format détaillé)\n"
-        "4. Synthèse macro (3-5 lignes) : ce qui bouge dans les taux/devises/matières premières, pourquoi, et l'implication pour les marchés actions\n"
-        "\nLongueur cible : 500-700 mots. Sois honnête : mieux vaut 'Pas de catalyseur' que forcer un lien inexact."
+        "\n\nRédige un brief structuré en 4 parties :\n\n"
+        "## 1. Contexte général\n"
+        "2-3 phrases sur les indices et le sentiment général.\n\n"
+        "## 2. Mouvements notables\n"
+        "Pour CHAQUE valeur des top hausses ET top baisses :\n"
+        "- **Nom (ticker) : +X% ou -X%** — Explication en 2-3 phrases. Si news directe disponible, cite-la avec [titre](url). "
+        "Si aucune news directe, explique par le contexte ('dans le sillage du secteur tech', 'pression macro sur les valeurs de croissance', etc.).\n\n"
+        "## 3. Points d'attention positions ⭐\n"
+        "Uniquement si alertes. Même format que section 2, mais souligne l'impact sur le portefeuille.\n\n"
+        "## 4. Analyse Macro\n"
+        "Développe chacune de ces sous-sections avec les données chiffrées disponibles et leur implication marché :\n"
+        "- **Banques centrales** : biais actuel Fed/BCE/BoJ, dernière décision, prochaine réunion\n"
+        "- **Taux souverains** : niveaux US 10Y/30Y/3M, variation du jour, pente de courbe, implications\n"
+        "- **Inflation & croissance** : derniers chiffres CPI/PCE/PIB/PMI disponibles, surprise vs consensus\n"
+        "- **Emploi** : dernières données NFP/chômage/jobless claims disponibles\n"
+        "- **Devises & matières premières** : DXY, EUR/USD, USD/JPY, Brent, Or, Cuivre — mouvements et implications\n"
+        "- **Stress de marché** : VIX, interprétation du niveau actuel\n"
+        "- **Calendrier** : publications importantes des prochaines 24-48h\n"
+        "- **Synthèse macro** : 3-5 lignes sur ce qui pilote les marchés et l'implication actions\n"
     )
 
     return "\n".join(sections)
@@ -127,7 +136,7 @@ def rediger_synthese(brief: BriefState, client=None) -> str:
             config=genai.types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
                 temperature=0.2,
-                max_output_tokens=8000,
+                max_output_tokens=12000,
             ),
         )
         return response.text.strip()
