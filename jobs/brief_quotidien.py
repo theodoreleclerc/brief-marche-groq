@@ -18,7 +18,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 load_dotenv(Path(__file__).parent.parent / ".env")
 
-from groq import Groq
 from tavily import TavilyClient
 
 from src.state import BriefState
@@ -58,7 +57,6 @@ async def run(session: str, dry_run: bool, force: bool):
 
     # Clés API
     import os
-    groq_client = Groq(api_key=os.environ["GROQ_API_KEY"])
     tavily_client = TavilyClient(api_key=os.environ["TAVILY_API_KEY"])
 
     # ── Étape 1 : Chargement univers ──────────────────────────────────────────
@@ -118,9 +116,9 @@ async def run(session: str, dry_run: bool, force: bool):
     logger.info("Fetch données macro...")
     brief.macro = await fetch_macro(tavily_client)
 
-    # ── Étape 5 : Synthèse Groq ───────────────────────────────────────────────
-    logger.info("Rédaction de la synthèse (Groq)...")
-    texte = rediger_synthese(brief, groq_client)
+    # ── Étape 5 : Synthèse Gemini ─────────────────────────────────────────────
+    logger.info("Rédaction de la synthèse (Gemini)...")
+    texte = rediger_synthese(brief)
     brief.synthese_texte = texte
 
     logger.info("\n" + "─" * 60)

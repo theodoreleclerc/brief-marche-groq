@@ -1,5 +1,6 @@
 import logging
-from groq import Groq
+import os
+from google import genai
 from src.state import BriefState, TickerState
 
 logger = logging.getLogger(__name__)
@@ -102,30 +103,34 @@ def _construire_prompt(brief: BriefState) -> str:
     sections.append(
         "\nRédige un brief structuré en 4 parties :\n"
         "1. Contexte général (2-3 phrases sur les indices)\n"
-        "2. Mouvements notables (une ligne par valeur avec le catalyseur EXPLICITEMENT lié à cette société, ou 'Pas de catalyseur clair identifié')\n"
-        "3. Points d'attention positions (uniquement si alertes)\n"
+        "2. Mouvements notables — pour CHAQUE valeur listée :\n"
+        "   - Cite le mouvement (+X%)\n"
+        "   - Explique en 2-3 phrases le catalyseur s'il est documenté dans les news, ou écris 'Pas de catalyseur clair identifié'\n"
+        "   - Cite le titre de la news entre parenthèses si pertinent\n"
+        "3. Points d'attention positions (uniquement si alertes, même format détaillé)\n"
         "4. Synthèse macro (3-5 lignes) : ce qui bouge dans les taux/devises/matières premières, pourquoi, et l'implication pour les marchés actions\n"
-        "\nLongueur cible : 350-500 mots. Sois honnête : mieux vaut 'Pas de catalyseur' que forcer un lien inexact."
+        "\nLongueur cible : 500-700 mots. Sois honnête : mieux vaut 'Pas de catalyseur' que forcer un lien inexact."
     )
 
     return "\n".join(sections)
 
 
-def rediger_synthese(brief: BriefState, client: Groq) -> str:
+def rediger_synthese(brief: BriefState, client=None) -> str:
     prompt = _construire_prompt(brief)
-    logger.debug(f"Prompt envoyé à Groq ({len(prompt)} chars)")
+    logger.debug(f"Prompt envoyé à Gemini ({len(prompt)} chars)")
 
     try:
-        response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.2,
-            max_tokens=1500,
+        gemini = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+        response = gemini.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+            config=genai.types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                temperature=0.2,
+                max_output_tokens=2500,
+            ),
         )
-        return response.choices[0].message.content.strip()
+        return response.text.strip()
     except Exception as e:
-        logger.error(f"Erreur Groq: {e}")
+        logger.error(f"Erreur Gemini: {e}")
         return f"[Erreur de synthèse: {e}]"

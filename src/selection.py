@@ -1,6 +1,6 @@
 from src.state import TickerState, BriefState
 
-TOP_N = 5
+TOP_N = 10
 SEUIL_ALERTE_DEFAULT = 2.0
 
 

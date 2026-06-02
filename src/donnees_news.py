@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from email.utils import parsedate_to_datetime
 import yfinance as yf
+from tavily import TavilyClient
 from src.state import TickerState
 
 logger = logging.getLogger(__name__)
@@ -13,6 +14,24 @@ logger = logging.getLogger(__name__)
 NEWS_MAX_AGE_DAYS = 7
 NEWS_MAX_RESULTS = 5
 
+# Sources financières prioritaires — même approche que le brief tech
+FINANCIAL_DOMAINS = [
+    "reuters.com",
+    "bloomberg.com",
+    "wsj.com",
+    "cnbc.com",
+    "ft.com",
+    "marketwatch.com",
+    "seekingalpha.com",
+    "lesechos.fr",
+    "latribune.fr",
+    "boursorama.com",
+    "boursier.com",
+    "barrons.com",
+]
+
+
+# ── Source 1 : yfinance (taggé par ticker) ───────────────────────────────────
 
 def _fetch_yfinance_news(ticker: str) -> list[dict]:
     cutoff = datetime.now(timezone.utc) - timedelta(days=NEWS_MAX_AGE_DAYS)
@@ -42,9 +61,42 @@ def _fetch_yfinance_news(ticker: str) -> list[dict]:
             if len(results) >= NEWS_MAX_RESULTS:
                 break
     except Exception as e:
-        logger.warning(f"yfinance news error for {ticker}: {e}")
+        logger.warning(f"[{ticker}] yfinance news: {e}")
     return results
 
+
+# ── Source 2 : Tavily sur sources financières ─────────────────────────────────
+
+def _fetch_tavily_news(ticker: TickerState, client: TavilyClient) -> list[dict]:
+    query = f"{ticker.nom} {ticker.ticker} résultats annonce actualité financière"
+    try:
+        response = client.search(
+            query=query,
+            max_results=4,
+            search_depth="advanced",
+            topic="news",
+            days=3,
+            include_domains=FINANCIAL_DOMAINS,
+        )
+        results = []
+        for r in response.get("results", []):
+            titre = r.get("title", "")
+            if not titre:
+                continue
+            results.append({
+                "titre": titre,
+                "url": r.get("url", ""),
+                "extrait": r.get("content", "")[:400],
+                "source": r.get("source", ""),
+                "date": r.get("published_date", "")[:10],
+            })
+        return results
+    except Exception as e:
+        logger.warning(f"[{ticker.ticker}] Tavily news: {e}")
+        return []
+
+
+# ── Source 3 : Google News RSS (fallback) ────────────────────────────────────
 
 def _fetch_google_news_rss(nom: str) -> list[dict]:
     cutoff = datetime.now(timezone.utc) - timedelta(days=NEWS_MAX_AGE_DAYS)
@@ -76,24 +128,45 @@ def _fetch_google_news_rss(nom: str) -> list[dict]:
             })
         return results
     except Exception as e:
-        logger.warning(f"Google News RSS error for {nom}: {e}")
+        logger.warning(f"[{nom}] Google News RSS: {e}")
         return []
 
 
-def _fetch_news_sync(ticker: TickerState) -> TickerState:
-    news = _fetch_yfinance_news(ticker.ticker)
-    if not news:
-        logger.info(f"[{ticker.ticker}] Pas de news yfinance — fallback Google News RSS")
-        news = _fetch_google_news_rss(ticker.nom)
-    ticker.news = news
+# ── Combinaison des sources ───────────────────────────────────────────────────
+
+def _fetch_news_sync(ticker: TickerState, client: TavilyClient) -> TickerState:
+    vus = set()
+    news = []
+
+    # Source 1 : yfinance
+    for n in _fetch_yfinance_news(ticker.ticker):
+        if n["url"] not in vus:
+            vus.add(n["url"])
+            news.append(n)
+
+    # Source 2 : Tavily sources financières (complète yfinance)
+    for n in _fetch_tavily_news(ticker, client):
+        if n["url"] not in vus:
+            vus.add(n["url"])
+            news.append(n)
+
+    # Source 3 : Google News RSS si toujours insuffisant
+    if len(news) < 2:
+        logger.info(f"[{ticker.ticker}] Fallback Google News RSS")
+        for n in _fetch_google_news_rss(ticker.nom):
+            if n["url"] not in vus:
+                vus.add(n["url"])
+                news.append(n)
+
+    ticker.news = news[:NEWS_MAX_RESULTS + 3]  # garder un peu plus pour Groq
     return ticker
 
 
-async def fetch_news_ticker(client, ticker: TickerState) -> TickerState:
+async def fetch_news_ticker(client: TavilyClient, ticker: TickerState) -> TickerState:
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, lambda: _fetch_news_sync(ticker))
+    return await loop.run_in_executor(None, lambda: _fetch_news_sync(ticker, client))
 
 
-async def fetch_news_selection(client, tickers: list[TickerState]) -> list[TickerState]:
+async def fetch_news_selection(client: TavilyClient, tickers: list[TickerState]) -> list[TickerState]:
     tasks = [fetch_news_ticker(client, t) for t in tickers]
     return await asyncio.gather(*tasks)
