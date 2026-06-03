@@ -67,6 +67,7 @@ jobs:
 
       - name: Run brief
         env:
+          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}

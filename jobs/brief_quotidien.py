@@ -71,10 +71,10 @@ async def run(session: str, dry_run: bool, force: bool):
         eu_states,
         us_states,
     ) = await asyncio.gather(
-        fetch_prix_univers(tavily_client, univers.get("indices_eu", [])),
-        fetch_prix_univers(tavily_client, univers.get("indices_us", [])),
-        fetch_prix_univers(tavily_client, tickers_eu),
-        fetch_prix_univers(tavily_client, tickers_us),
+        fetch_prix_univers(univers.get("indices_eu", [])),
+        fetch_prix_univers(univers.get("indices_us", [])),
+        fetch_prix_univers(tickers_eu),
+        fetch_prix_univers(tickers_us),
     )
 
     brief.indices_eu = indices_eu_states

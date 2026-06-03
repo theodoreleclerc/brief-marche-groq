@@ -116,12 +116,28 @@ def _construire_html(brief: BriefState) -> str:
             couleur = "#16a34a" if t.variation_pct >= 0 else "#dc2626"
             signe = "+" if t.variation_pct >= 0 else ""
             badge = " ⭐" if t.est_position_client else ""
+            vol_ratio = t.volume_ratio
+            if vol_ratio >= 2.0:
+                vol_cell = f"<td style='color:#d97706;font-weight:bold'>{vol_ratio:.1f}x ⚡</td>"
+            elif vol_ratio >= 1.2:
+                vol_cell = f"<td style='color:#6b7280'>{vol_ratio:.1f}x</td>"
+            else:
+                vol_cell = "<td style='color:#d1d5db'>—</td>"
             rows += (
-                f"<tr><td><b>{t.nom}</b>{badge} ({t.ticker})</td>"
+                f"<tr>"
+                f"<td><b>{t.nom}</b>{badge} ({t.ticker})</td>"
                 f"<td>{t.prix:.2f}</td>"
-                f"<td style='color:{couleur}'>{signe}{t.variation_pct:.2f}%</td></tr>"
+                f"<td style='color:{couleur};font-weight:bold'>{signe}{t.variation_pct:.2f}%</td>"
+                f"{vol_cell}"
+                f"</tr>"
             )
         return rows
+
+    _entete_movers = (
+        "<tr style='font-size:11px;color:#9ca3af;border-bottom:1px solid #e5e7eb'>"
+        "<td>Valeur</td><td>Prix</td><td>Var.</td><td>Vol</td>"
+        "</tr>"
+    )
 
     def _section_geo(titre, couleur_header, indices, top_hausse, top_baisse, contexte):
         return f"""
@@ -136,13 +152,13 @@ def _construire_html(brief: BriefState) -> str:
     <div>
       <h4 style="margin-bottom:4px;color:#16a34a">▲ Top Hausses</h4>
       <table border="0" cellpadding="4" style="border-collapse:collapse;font-size:13px">
-        {bloc_tickers(top_hausse)}
+        {_entete_movers}{bloc_tickers(top_hausse)}
       </table>
     </div>
     <div>
       <h4 style="margin-bottom:4px;color:#dc2626">▼ Top Baisses</h4>
       <table border="0" cellpadding="4" style="border-collapse:collapse;font-size:13px">
-        {bloc_tickers(top_baisse)}
+        {_entete_movers}{bloc_tickers(top_baisse)}
       </table>
     </div>
   </div>

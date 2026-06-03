@@ -1,6 +1,6 @@
 from src.state import TickerState, BriefState
 
-TOP_N = 10
+TOP_N = 5               # top movers par direction par zone géographique
 SEUIL_ALERTE_DEFAULT = 2.0
 
 
@@ -11,17 +11,26 @@ def selectionner_movers(
 ) -> tuple[list[TickerState], list[TickerState], list[TickerState]]:
     valides = [t for t in tickers if t.est_valide]
 
-    # Marquer positions clients
     for t in valides:
         if t.ticker in positions:
             t.est_position_client = True
 
-    tries = sorted(valides, key=lambda t: t.variation_pct, reverse=True)
+    # Séparation hausse / baisse puis tri par score d'intérêt (variation × volume)
+    hausse = sorted(
+        [t for t in valides if t.variation_pct > 0],
+        key=lambda t: t.score_interet,
+        reverse=True,
+    )
+    baisse = sorted(
+        [t for t in valides if t.variation_pct < 0],
+        key=lambda t: t.score_interet,
+        reverse=True,
+    )
 
-    top_hausse = tries[:top_n]
-    top_baisse = sorted(valides, key=lambda t: t.variation_pct)[:top_n]
+    top_hausse = hausse[:top_n]
+    top_baisse = baisse[:top_n]
 
-    # Alertes positions : dépassement du seuil
+    # Alertes positions : dépassement du seuil (indépendant du top_n)
     alertes = []
     for t in valides:
         if t.est_position_client:

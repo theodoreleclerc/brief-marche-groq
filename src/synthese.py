@@ -30,6 +30,11 @@ _CONTEXTES = {
 
 def _formater_ticker(t: TickerState) -> str:
     signe = "+" if t.variation_pct >= 0 else ""
+    vol_info = ""
+    if t.volume_ratio != 1.0:
+        vol_info = f" | vol {t.volume_ratio:.1f}x avg"
+        if t.volume_ratio >= 2.0:
+            vol_info += " ⚡"  # signal fort : mouvement confirmé
     news_texte = ""
     if t.news:
         news_texte = "\n  News récentes :\n" + "\n".join(
@@ -39,7 +44,7 @@ def _formater_ticker(t: TickerState) -> str:
     else:
         news_texte = "\n  News : aucune trouvée."
     return (
-        f"{t.nom} ({t.ticker}): {t.prix:.2f} | {signe}{t.variation_pct:.2f}%"
+        f"{t.nom} ({t.ticker}): {t.prix:.2f} | {signe}{t.variation_pct:.2f}%{vol_info}"
         + news_texte
     )
 

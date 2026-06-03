@@ -13,6 +13,7 @@ class TickerState:
     prix: Optional[float] = None
     variation_pct: Optional[float] = None
     volume: Optional[str] = None
+    avg_volume: Optional[int] = None
     news: list[dict] = field(default_factory=list)
     est_position_client: bool = False
     erreur: Optional[str] = None
@@ -20,6 +21,28 @@ class TickerState:
     @property
     def est_valide(self) -> bool:
         return self.prix is not None and self.variation_pct is not None
+
+    @property
+    def volume_ratio(self) -> float:
+        """Volume du jour / volume moyen. > 1 = activité anormale."""
+        try:
+            v = int(self.volume)
+            if v > 0 and self.avg_volume and self.avg_volume > 0:
+                return v / self.avg_volume
+        except (TypeError, ValueError):
+            pass
+        return 1.0
+
+    @property
+    def score_interet(self) -> float:
+        """
+        Combine magnitude de la variation et confirmation par le volume.
+        Une variation de 5% avec 2x le volume moyen est plus intéressante
+        qu'une variation de 5% sur un volume anémique (potentiel artefact).
+        """
+        if not self.est_valide:
+            return 0.0
+        return abs(self.variation_pct) * min(max(self.volume_ratio, 0.1), 3.0)
 
 
 @dataclass
