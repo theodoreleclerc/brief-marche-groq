@@ -11,14 +11,14 @@ from src.state import TickerState
 
 logger = logging.getLogger(__name__)
 
-NEWS_MAX_AGE_DAYS = 7
+NEWS_MAX_AGE_HOURS = 24  # couvre le plus grand écart entre deux briefs (matin → matin ~17h)
 NEWS_MAX_RESULTS = 5
 
 
 # ── Source 1 : yfinance (taggé par ticker) ───────────────────────────────────
 
 def _fetch_yfinance_news(ticker: str) -> list[dict]:
-    cutoff = datetime.now(timezone.utc) - timedelta(days=NEWS_MAX_AGE_DAYS)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=NEWS_MAX_AGE_HOURS)
     results = []
     try:
         for n in yf.Ticker(ticker).news:
@@ -55,7 +55,7 @@ def _fetch_ddg_news(ticker: TickerState) -> list[dict]:
     query = f"{ticker.nom} {ticker.ticker} bourse actualité financière résultats"
     try:
         results = []
-        for r in DDGS().news(query, max_results=6):
+        for r in DDGS().news(query, max_results=6, timelimit="d"):
             titre = r.get("title", "")
             if not titre:
                 continue
@@ -75,7 +75,7 @@ def _fetch_ddg_news(ticker: TickerState) -> list[dict]:
 # ── Source 3 : Google News RSS (fallback) ────────────────────────────────────
 
 def _fetch_google_news_rss(nom: str) -> list[dict]:
-    cutoff = datetime.now(timezone.utc) - timedelta(days=NEWS_MAX_AGE_DAYS)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=NEWS_MAX_AGE_HOURS)
     query = urllib.parse.quote(f"{nom} bourse action")
     url = f"https://news.google.com/rss/search?q={query}&hl=fr&gl=FR&ceid=FR:fr"
     try:
