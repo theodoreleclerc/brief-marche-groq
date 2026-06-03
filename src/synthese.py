@@ -15,6 +15,18 @@ Règles absolues :
 - La section macro doit être COMPLÈTE et DÉVELOPPÉE : chaque sous-section listée doit être traitée avec les données chiffrées disponibles et leur implication.
 - Ton ton est factuel, précis, professionnel. Pas d'intro, pas d'outro."""
 
+# Contextes par session pour chaque zone géographique
+_CONTEXTES = {
+    "morning": {
+        "eu": "Bilan de la séance européenne d'hier à la clôture (17h30 Paris) + premiers échanges à l'ouverture ce matin",
+        "us": "Bilan de la clôture de Wall Street d'hier soir (22h00 Paris)",
+    },
+    "afternoon": {
+        "eu": "Séance européenne en cours — snapshot temps réel (clôture dans ~1h30)",
+        "us": "Ouverture de Wall Street — premiers échanges (ouvert depuis ~30 min)",
+    },
+}
+
 
 def _formater_ticker(t: TickerState) -> str:
     signe = "+" if t.variation_pct >= 0 else ""
@@ -69,29 +81,57 @@ def _formater_macro(macro) -> str:
 
 def _construire_prompt(brief: BriefState) -> str:
     from datetime import date
-    session_label = "ouverture de marché" if brief.session == "morning" else "mi-séance"
     date_str = brief.date.strftime("%d/%m/%Y")
+    session_label = "Matin" if brief.session == "morning" else "Après-midi"
+
+    ctx = _CONTEXTES.get(brief.session, _CONTEXTES["morning"])
+    eu_ctx = ctx["eu"]
+    us_ctx = ctx["us"]
 
     sections = [f"Brief marché — {date_str} — {session_label}\n"]
     sections.append(f"Date du jour : {date_str}\n")
 
-    if brief.indices:
-        sections.append("=== INDICES ===")
-        for t in brief.indices:
+    # ── Section Européenne ────────────────────────────────────────────────────
+    sections.append(f"=== MARCHÉ EUROPÉEN ({eu_ctx}) ===")
+
+    if brief.indices_eu:
+        sections.append("\nIndices européens :")
+        for t in brief.indices_eu:
             if t.est_valide:
                 signe = "+" if t.variation_pct >= 0 else ""
-                sections.append(f"{t.nom}: {signe}{t.variation_pct:.2f}%")
+                sections.append(f"  {t.nom}: {signe}{t.variation_pct:.2f}%")
 
-    if brief.top_hausse:
-        sections.append("\n=== TOP HAUSSES ===")
-        for t in brief.top_hausse:
+    if brief.top_hausse_eu:
+        sections.append("\nTop Hausses EU :")
+        for t in brief.top_hausse_eu:
             sections.append(_formater_ticker(t))
 
-    if brief.top_baisse:
-        sections.append("\n=== TOP BAISSES ===")
-        for t in brief.top_baisse:
+    if brief.top_baisse_eu:
+        sections.append("\nTop Baisses EU :")
+        for t in brief.top_baisse_eu:
             sections.append(_formater_ticker(t))
 
+    # ── Section US ────────────────────────────────────────────────────────────
+    sections.append(f"\n=== MARCHÉ US ({us_ctx}) ===")
+
+    if brief.indices_us:
+        sections.append("\nIndices américains :")
+        for t in brief.indices_us:
+            if t.est_valide:
+                signe = "+" if t.variation_pct >= 0 else ""
+                sections.append(f"  {t.nom}: {signe}{t.variation_pct:.2f}%")
+
+    if brief.top_hausse_us:
+        sections.append("\nTop Hausses US :")
+        for t in brief.top_hausse_us:
+            sections.append(_formater_ticker(t))
+
+    if brief.top_baisse_us:
+        sections.append("\nTop Baisses US :")
+        for t in brief.top_baisse_us:
+            sections.append(_formater_ticker(t))
+
+    # ── Alertes positions ─────────────────────────────────────────────────────
     if brief.positions_alertes:
         sections.append("\n=== ALERTES POSITIONS CLIENTS ===")
         for t in brief.positions_alertes:
@@ -100,16 +140,28 @@ def _construire_prompt(brief: BriefState) -> str:
     sections.append(_formater_macro(brief.macro))
 
     sections.append(
-        "\n\nRédige un brief structuré en 4 parties :\n\n"
-        "## 1. Contexte général\n"
-        "2-3 phrases sur les indices et le sentiment général.\n\n"
-        "## 2. Mouvements notables\n"
-        "Pour CHAQUE valeur des top hausses ET top baisses :\n"
+        "\n\nRédige un brief structuré en 3 parties :\n\n"
+        "## Section 1 — Marché Européen\n"
+        f"Contexte de lecture : {eu_ctx}\n\n"
+        "### 1.1 Contexte général EU\n"
+        "2-3 phrases sur les indices européens et le sentiment général.\n\n"
+        "### 1.2 Mouvements notables EU\n"
+        "Pour CHAQUE valeur des top hausses ET top baisses européennes :\n"
         "- **Nom (ticker) : +X% ou -X%** — Explication en 2-3 phrases. Si news directe disponible, cite-la avec [titre](url). "
         "Si aucune news directe, explique par le contexte ('dans le sillage du secteur tech', 'pression macro sur les valeurs de croissance', etc.).\n\n"
-        "## 3. Points d'attention positions ⭐\n"
-        "Uniquement si alertes. Même format que section 2, mais souligne l'impact sur le portefeuille.\n\n"
-        "## 4. Analyse Macro\n"
+        "---\n\n"
+        "## Section 2 — Marché US\n"
+        f"Contexte de lecture : {us_ctx}\n\n"
+        "### 2.1 Contexte général US\n"
+        "2-3 phrases sur les indices américains et le sentiment général.\n\n"
+        "### 2.2 Mouvements notables US\n"
+        "Pour CHAQUE valeur des top hausses ET top baisses américaines :\n"
+        "- **Nom (ticker) : +X% ou -X%** — Explication en 2-3 phrases avec sources si disponibles.\n\n"
+        "---\n\n"
+        "## Section 3 — Points transversaux\n\n"
+        "### 3.1 Alertes Positions ⭐\n"
+        "Uniquement si alertes. Même format que sections précédentes, souligne l'impact sur le portefeuille.\n\n"
+        "### 3.2 Analyse Macro\n"
         "Développe chacune de ces sous-sections avec les données chiffrées disponibles et leur implication marché :\n"
         "- **Banques centrales** : biais actuel Fed/BCE/BoJ, dernière décision, prochaine réunion\n"
         "- **Taux souverains** : niveaux US 10Y/30Y/3M, variation du jour, pente de courbe, implications\n"

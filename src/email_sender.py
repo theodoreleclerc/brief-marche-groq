@@ -93,18 +93,20 @@ def _markdown_vers_html(texte: str) -> str:
 
 
 def _construire_html(brief: BriefState) -> str:
-    session_label = "Ouverture" if brief.session == "morning" else "Mi-séance"
+    session_label = "Matin" if brief.session == "morning" else "Après-midi"
     date_str = brief.date.strftime("%d/%m/%Y")
 
-    lignes_indices = ""
-    for t in brief.indices:
-        if t.est_valide:
-            couleur = "#16a34a" if t.variation_pct >= 0 else "#dc2626"
-            signe = "+" if t.variation_pct >= 0 else ""
-            lignes_indices += (
-                f"<tr><td>{t.nom}</td>"
-                f"<td style='color:{couleur};font-weight:bold'>{signe}{t.variation_pct:.2f}%</td></tr>"
-            )
+    def _lignes_indices(tickers):
+        rows = ""
+        for t in tickers:
+            if t.est_valide:
+                couleur = "#16a34a" if t.variation_pct >= 0 else "#dc2626"
+                signe = "+" if t.variation_pct >= 0 else ""
+                rows += (
+                    f"<tr><td>{t.nom}</td>"
+                    f"<td style='color:{couleur};font-weight:bold'>{signe}{t.variation_pct:.2f}%</td></tr>"
+                )
+        return rows
 
     def bloc_tickers(tickers):
         rows = ""
@@ -121,7 +123,62 @@ def _construire_html(brief: BriefState) -> str:
             )
         return rows
 
-    # ── Section Macroéconomie (tableaux de données) ───────────────────────────
+    def _section_geo(titre, couleur_header, indices, top_hausse, top_baisse, contexte):
+        return f"""
+<div style="border:1px solid #e0e0e0;border-radius:6px;padding:16px;margin-bottom:20px">
+  <h2 style="color:{couleur_header};margin-top:0;border-bottom:2px solid {couleur_header};padding-bottom:6px">{titre}</h2>
+  <p style="font-size:12px;color:#666;margin-top:0">{contexte}</p>
+  <h4 style="margin-bottom:4px;color:#333">Indices</h4>
+  <table border="0" cellpadding="4" style="border-collapse:collapse;margin-bottom:12px">
+    {_lignes_indices(indices)}
+  </table>
+  <div style="display:flex;gap:20px;flex-wrap:wrap">
+    <div>
+      <h4 style="margin-bottom:4px;color:#16a34a">▲ Top Hausses</h4>
+      <table border="0" cellpadding="4" style="border-collapse:collapse;font-size:13px">
+        {bloc_tickers(top_hausse)}
+      </table>
+    </div>
+    <div>
+      <h4 style="margin-bottom:4px;color:#dc2626">▼ Top Baisses</h4>
+      <table border="0" cellpadding="4" style="border-collapse:collapse;font-size:13px">
+        {bloc_tickers(top_baisse)}
+      </table>
+    </div>
+  </div>
+</div>"""
+
+    from src.synthese import _CONTEXTES
+    ctx = _CONTEXTES.get(brief.session, _CONTEXTES["morning"])
+
+    section_eu = _section_geo(
+        titre="🇪🇺 Marché Européen",
+        couleur_header="#1e3a5f",
+        indices=brief.indices_eu,
+        top_hausse=brief.top_hausse_eu,
+        top_baisse=brief.top_baisse_eu,
+        contexte=ctx["eu"],
+    )
+
+    section_us = _section_geo(
+        titre="🇺🇸 Marché US",
+        couleur_header="#7c3aed",
+        indices=brief.indices_us,
+        top_hausse=brief.top_hausse_us,
+        top_baisse=brief.top_baisse_us,
+        contexte=ctx["us"],
+    )
+
+    alertes_html = ""
+    if brief.positions_alertes:
+        alertes_html = (
+            "<h3>⚠️ Alertes Positions</h3>"
+            "<table border='0' cellpadding='4' style='border-collapse:collapse'>"
+            + bloc_tickers(brief.positions_alertes)
+            + "</table>"
+        )
+
+    # ── Section Macroéconomie ─────────────────────────────────────────────────
     macro_html = ""
     if brief.macro:
         def _lignes_groupe(groupe):
@@ -162,22 +219,12 @@ def _construire_html(brief: BriefState) -> str:
     synthese_html = _markdown_vers_html(brief.synthese_texte)
 
     return f"""<!DOCTYPE html>
-<html><body style="font-family:Arial,sans-serif;max-width:700px;margin:auto;line-height:1.6">
+<html><body style="font-family:Arial,sans-serif;max-width:720px;margin:auto;line-height:1.6">
 <h2 style="color:#1e3a5f">Brief Marché — {session_label} — {date_str}</h2>
 <hr>
-<h3>Indices</h3>
-<table border="0" cellpadding="4" style="border-collapse:collapse">
-{lignes_indices}
-</table>
-<h3>Top Hausses</h3>
-<table border="0" cellpadding="4" style="border-collapse:collapse">
-{bloc_tickers(brief.top_hausse)}
-</table>
-<h3>Top Baisses</h3>
-<table border="0" cellpadding="4" style="border-collapse:collapse">
-{bloc_tickers(brief.top_baisse)}
-</table>
-{"<h3>⚠️ Alertes Positions</h3><table border='0' cellpadding='4' style='border-collapse:collapse'>" + bloc_tickers(brief.positions_alertes) + "</table>" if brief.positions_alertes else ""}
+{section_eu}
+{section_us}
+{alertes_html}
 {macro_html}
 <hr>
 <h3>Analyse</h3>
@@ -196,7 +243,7 @@ def envoyer_brief(brief: BriefState, force: bool = False) -> bool:
         return False
 
     html = _construire_html(brief)
-    session_label = "Ouverture" if brief.session == "morning" else "Mi-séance"
+    session_label = "Matin" if brief.session == "morning" else "Après-midi"
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = f"Brief Marché — {session_label} — {brief.date.strftime('%d/%m/%Y')}"

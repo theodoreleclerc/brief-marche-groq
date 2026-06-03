@@ -1,12 +1,18 @@
-indices:
+indices_eu:
   - ticker: "^FCHI"
     nom: "CAC 40"
+  - ticker: "^STOXX50E"
+    nom: "Euro Stoxx 50"
+  - ticker: "^GDAXI"
+    nom: "DAX"
+  - ticker: "^FTSE"
+    nom: "FTSE 100"
+
+indices_us:
   - ticker: "^GSPC"
     nom: "S&P 500"
   - ticker: "^IXIC"
     nom: "Nasdaq"
-  - ticker: "^STOXX50E"
-    nom: "Euro Stoxx 50"
   - ticker: "^DJI"
     nom: "Dow Jones"
 

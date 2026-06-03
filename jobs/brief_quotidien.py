@@ -43,76 +43,107 @@ async def run(session: str, dry_run: bool, force: bool):
 
     logger.info(f"=== Brief Marché — {aujourd_hui} — {session} ===")
 
-    # Vérification jour ouvré
     if not est_jour_bourse(aujourd_hui):
         logger.info("Aujourd'hui n'est pas un jour de bourse — arrêt.")
         return
 
-    # Déduplication
     if not dry_run and not force and deja_envoye(aujourd_hui, session):
         logger.info("Brief déjà envoyé aujourd'hui pour cette session — arrêt.")
         return
 
     brief = BriefState(date=aujourd_hui, session=session, dry_run=dry_run)
 
-    # Clés API
     import os
     tavily_client = TavilyClient(api_key=os.environ["TAVILY_API_KEY"])
 
-    # ── Étape 1 : Chargement univers ──────────────────────────────────────────
-    logger.info("Chargement de l'univers...")
     univers = charger_univers()
     positions = charger_positions()
 
-    tous_tickers = (
-        univers.get("cac40", []) + univers.get("sp500_top20", [])
+    tickers_eu = univers.get("cac40", [])
+    tickers_us = univers.get("sp500_top20", [])
+
+    # ── Étape 1 : Fetch indices + univers EU et US en parallèle ──────────────
+    logger.info(f"Fetch prix ({len(tickers_eu)} EU + {len(tickers_us)} US + indices)...")
+
+    (
+        indices_eu_states,
+        indices_us_states,
+        eu_states,
+        us_states,
+    ) = await asyncio.gather(
+        fetch_prix_univers(tavily_client, univers.get("indices_eu", [])),
+        fetch_prix_univers(tavily_client, univers.get("indices_us", [])),
+        fetch_prix_univers(tavily_client, tickers_eu),
+        fetch_prix_univers(tavily_client, tickers_us),
     )
-    logger.info(f"  {len(tous_tickers)} actions + {len(univers.get('indices', []))} indices")
 
-    # ── Étape 2 : Fetch prix en parallèle ────────────────────────────────────
-    logger.info("Fetch prix indices...")
-    indices_states = await fetch_prix_univers(tavily_client, univers.get("indices", []))
-    brief.indices = indices_states
+    brief.indices_eu = indices_eu_states
+    brief.indices_us = indices_us_states
 
-    for idx in indices_states:
+    logger.info("Indices EU :")
+    for idx in indices_eu_states:
         if idx.est_valide:
             signe = "+" if idx.variation_pct >= 0 else ""
             logger.info(f"  {idx.nom}: {signe}{idx.variation_pct:.2f}%")
         else:
             logger.warning(f"  {idx.nom}: données manquantes")
 
-    logger.info(f"Fetch prix univers ({len(tous_tickers)} tickers)...")
-    tous_states = await fetch_prix_univers(tavily_client, tous_tickers)
+    logger.info("Indices US :")
+    for idx in indices_us_states:
+        if idx.est_valide:
+            signe = "+" if idx.variation_pct >= 0 else ""
+            logger.info(f"  {idx.nom}: {signe}{idx.variation_pct:.2f}%")
+        else:
+            logger.warning(f"  {idx.nom}: données manquantes")
 
-    valides = [t for t in tous_states if t.est_valide]
-    logger.info(f"  {len(valides)}/{len(tous_tickers)} tickers avec données valides")
+    valides_eu = sum(1 for t in eu_states if t.est_valide)
+    valides_us = sum(1 for t in us_states if t.est_valide)
+    logger.info(f"  EU: {valides_eu}/{len(tickers_eu)} valides | US: {valides_us}/{len(tickers_us)} valides")
 
-    # ── Étape 3 : Sélection movers ────────────────────────────────────────────
+    # ── Étape 2 : Sélection movers EU et US ──────────────────────────────────
     logger.info("Sélection des top movers...")
-    top_hausse, top_baisse, alertes = selectionner_movers(tous_states, positions)
-    brief.top_hausse = top_hausse
-    brief.top_baisse = top_baisse
+
+    top_hausse_eu, top_baisse_eu, alertes_eu = selectionner_movers(eu_states, positions)
+    top_hausse_us, top_baisse_us, alertes_us = selectionner_movers(us_states, positions)
+
+    brief.top_hausse_eu = top_hausse_eu
+    brief.top_baisse_eu = top_baisse_eu
+    brief.top_hausse_us = top_hausse_us
+    brief.top_baisse_us = top_baisse_us
+
+    logger.info(f"  EU hausses: {[t.ticker for t in top_hausse_eu]}")
+    logger.info(f"  EU baisses: {[t.ticker for t in top_baisse_eu]}")
+    logger.info(f"  US hausses: {[t.ticker for t in top_hausse_us]}")
+    logger.info(f"  US baisses: {[t.ticker for t in top_baisse_us]}")
+
+    # Alertes positions (dédupliquées EU + US)
+    vus = set()
+    alertes = []
+    for t in alertes_eu + alertes_us:
+        if t.ticker not in vus:
+            vus.add(t.ticker)
+            alertes.append(t)
     brief.positions_alertes = alertes
-
-    logger.info(f"  Top hausses : {[t.ticker for t in top_hausse]}")
-    logger.info(f"  Top baisses : {[t.ticker for t in top_baisse]}")
     if alertes:
-        logger.info(f"  Alertes positions : {[t.ticker for t in alertes]}")
+        logger.info(f"  Alertes positions: {[t.ticker for t in alertes]}")
 
-    # ── Étape 4 : Fetch news ciblé ────────────────────────────────────────────
+    # ── Étape 3 : Fetch news ciblé ────────────────────────────────────────────
     selection_news = deduire_selection(brief)
     logger.info(f"Fetch news ({len(selection_news)} valeurs)...")
     selection_avec_news = await fetch_news_selection(tavily_client, selection_news)
 
-    # Réinjecter les news dans top_hausse / top_baisse / alertes
     news_map = {t.ticker: t.news for t in selection_avec_news}
-    for liste in [brief.top_hausse, brief.top_baisse, brief.positions_alertes]:
-        for t in liste:
-            if t.ticker in news_map:
-                t.news = news_map[t.ticker]
-                logger.info(f"  {t.ticker}: {len(t.news)} news")
+    toutes_listes = (
+        brief.top_hausse_eu + brief.top_baisse_eu
+        + brief.top_hausse_us + brief.top_baisse_us
+        + brief.positions_alertes
+    )
+    for t in toutes_listes:
+        if t.ticker in news_map:
+            t.news = news_map[t.ticker]
+            logger.info(f"  {t.ticker}: {len(t.news)} news")
 
-    # ── Étape 4.5 : Macro ────────────────────────────────────────────────────
+    # ── Étape 4 : Macro ───────────────────────────────────────────────────────
     logger.info("Fetch données macro...")
     brief.macro = await fetch_macro(tavily_client)
 

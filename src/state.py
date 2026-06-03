@@ -26,9 +26,15 @@ class TickerState:
 class BriefState:
     date: date
     session: str  # "morning" ou "afternoon"
-    indices: list[TickerState] = field(default_factory=list)
-    top_hausse: list[TickerState] = field(default_factory=list)
-    top_baisse: list[TickerState] = field(default_factory=list)
+    # Marché européen
+    indices_eu: list[TickerState] = field(default_factory=list)
+    top_hausse_eu: list[TickerState] = field(default_factory=list)
+    top_baisse_eu: list[TickerState] = field(default_factory=list)
+    # Marché US
+    indices_us: list[TickerState] = field(default_factory=list)
+    top_hausse_us: list[TickerState] = field(default_factory=list)
+    top_baisse_us: list[TickerState] = field(default_factory=list)
+    # Commun
     positions_alertes: list[TickerState] = field(default_factory=list)
     macro: Optional[object] = None   # MacroData
     synthese_texte: str = ""
