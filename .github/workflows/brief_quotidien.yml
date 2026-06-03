@@ -3,7 +3,9 @@ name: Brief Marché Quotidien
 on:
   schedule:
     - cron: '0 7 * * 1-5'   # 9h Paris (été) — 8h Paris (hiver)
+    - cron: '0 8 * * 1-5'   # rattrapage : 10h Paris (été) — 9h Paris (hiver)
     - cron: '0 13 * * 1-5'  # 15h Paris (été) — 14h Paris (hiver)
+    - cron: '0 14 * * 1-5'  # rattrapage : 16h Paris (été) — 15h Paris (hiver)
   workflow_dispatch:
     inputs:
       session:
@@ -34,6 +36,21 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Prepare data directory
+        run: mkdir -p data
+
+      - name: Set cache date
+        id: date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> $GITHUB_OUTPUT
+
+      - name: Restore deduplication cache
+        uses: actions/cache@v4
+        with:
+          path: data/etat.sqlite
+          key: brief-marche-${{ steps.date.outputs.date }}-${{ github.run_id }}
+          restore-keys: |
+            brief-marche-${{ steps.date.outputs.date }}-
+
       - name: Determine session
         id: ctx
         run: |
@@ -42,7 +59,7 @@ jobs:
             echo "dry_run=${{ github.event.inputs.dry_run }}" >> $GITHUB_OUTPUT
           else
             HOUR=$(date -u +%H)
-            if [ "$HOUR" = "07" ]; then
+            if [ "$HOUR" = "07" ] || [ "$HOUR" = "08" ]; then
               echo "session=morning" >> $GITHUB_OUTPUT
             else
               echo "session=afternoon" >> $GITHUB_OUTPUT
