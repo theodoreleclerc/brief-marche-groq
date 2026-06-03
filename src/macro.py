@@ -1,16 +1,19 @@
 """
 Récupère les données macroéconomiques :
-- Taux souverains, FX, matières premières, VIX via yfinance (même pattern que donnees_marche.py)
-- Narratif banques centrales + calendrier économique via Tavily (même pattern que donnees_news.py)
+- Taux souverains, FX, matières premières, VIX via yfinance
+- Narratif banques centrales + calendrier économique via Google News RSS
 """
 import asyncio
 import logging
 import math
+import urllib.request
+import urllib.parse
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from typing import Optional
 
 import yfinance as yf
-from tavily import TavilyClient
 
 logger = logging.getLogger(__name__)
 
@@ -18,21 +21,30 @@ logger = logging.getLogger(__name__)
 
 MACRO_TICKERS = [
     # Taux souverains US
-    {"ticker": "^TNX",     "nom": "US 10Y",  "groupe": "taux",        "unite": "%"},
-    {"ticker": "^TYX",     "nom": "US 30Y",  "groupe": "taux",        "unite": "%"},
-    {"ticker": "^IRX",     "nom": "US 3M",   "groupe": "taux",        "unite": "%"},
+    {"ticker": "^TNX",     "nom": "US 10Y",  "groupe": "taux",     "unite": "%"},
+    {"ticker": "^TYX",     "nom": "US 30Y",  "groupe": "taux",     "unite": "%"},
+    {"ticker": "^IRX",     "nom": "US 3M",   "groupe": "taux",     "unite": "%"},
     # Stress
-    {"ticker": "^VIX",     "nom": "VIX",     "groupe": "stress",      "unite": ""},
+    {"ticker": "^VIX",     "nom": "VIX",     "groupe": "stress",   "unite": ""},
     # Devises
-    {"ticker": "EURUSD=X", "nom": "EUR/USD", "groupe": "devises",     "unite": ""},
-    {"ticker": "USDJPY=X", "nom": "USD/JPY", "groupe": "devises",     "unite": ""},
-    {"ticker": "DX-Y.NYB", "nom": "DXY",     "groupe": "devises",     "unite": ""},
+    {"ticker": "EURUSD=X", "nom": "EUR/USD", "groupe": "devises",  "unite": ""},
+    {"ticker": "USDJPY=X", "nom": "USD/JPY", "groupe": "devises",  "unite": ""},
+    {"ticker": "DX-Y.NYB", "nom": "DXY",     "groupe": "devises",  "unite": ""},
     # Matières premières
-    {"ticker": "BZ=F",     "nom": "Brent",   "groupe": "matieres",    "unite": "$/b"},
-    {"ticker": "CL=F",     "nom": "WTI",     "groupe": "matieres",    "unite": "$/b"},
-    {"ticker": "GC=F",     "nom": "Or",      "groupe": "matieres",    "unite": "$/oz"},
-    {"ticker": "HG=F",     "nom": "Cuivre",  "groupe": "matieres",    "unite": "$/lb"},
+    {"ticker": "BZ=F",     "nom": "Brent",   "groupe": "matieres", "unite": "$/b"},
+    {"ticker": "CL=F",     "nom": "WTI",     "groupe": "matieres", "unite": "$/b"},
+    {"ticker": "GC=F",     "nom": "Or",      "groupe": "matieres", "unite": "$/oz"},
+    {"ticker": "HG=F",     "nom": "Cuivre",  "groupe": "matieres", "unite": "$/lb"},
 ]
+
+# ── Queries Google News RSS (remplace Tavily) ─────────────────────────────────
+
+QUERIES_RSS = {
+    "narratif_bc":  "Fed ECB BoJ central bank interest rate decision hawkish dovish",
+    "narratif_eco": "US CPI PCE inflation GDP PMI NFP employment macroeconomic data",
+    "calendrier":   "economic calendar Fed meeting CPI NFP inflation release schedule",
+}
+
 
 # ── Dataclass ─────────────────────────────────────────────────────────────────
 
@@ -53,9 +65,9 @@ class IndicateurMacro:
 @dataclass
 class MacroData:
     indicateurs: list[IndicateurMacro] = field(default_factory=list)
-    narratif_bc: str = ""       # banques centrales
-    narratif_eco: str = ""      # données macro récentes
-    calendrier: str = ""        # prochaines publications
+    narratif_bc: str = ""
+    narratif_eco: str = ""
+    calendrier: str = ""
 
 
 # ── Fetch yfinance ────────────────────────────────────────────────────────────
@@ -91,51 +103,46 @@ async def fetch_indicateurs(loop) -> list[IndicateurMacro]:
     return list(await asyncio.gather(*tasks))
 
 
-# ── Fetch Tavily ──────────────────────────────────────────────────────────────
+# ── Fetch Google News RSS (remplace Tavily) ───────────────────────────────────
 
-QUERIES_NARRATIF = {
-    "narratif_bc":  "Fed BCE BoJ BoE banque centrale taux directeur décision hawkish dovish",
-    "narratif_eco": "US CPI PCE inflation GDP PMI NFP emploi données macroéconomiques récentes",
-    "calendrier":   "economic calendar next week CPI NFP Fed meeting inflation release schedule",
-}
-
-
-def _fetch_tavily(client: TavilyClient, query: str) -> str:
+def _fetch_rss_macro(query: str) -> str:
+    encoded = urllib.parse.quote(query)
+    url = f"https://news.google.com/rss/search?q={encoded}&hl=en&gl=US&ceid=US:en"
     try:
-        r = client.search(
-            query=query,
-            max_results=4,
-            search_depth="advanced",
-            topic="news",
-            days=3,
-        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            root = ET.fromstring(resp.read())
         extraits = []
-        for res in r.get("results", []):
-            titre = res.get("title", "")
-            contenu = res.get("content", "")[:300]
-            date = res.get("published_date", "")[:10]
-            if titre:
-                extraits.append(f"[{date}] {titre} : {contenu}")
+        for item in root.findall("./channel/item")[:5]:
+            title = item.findtext("title", "")
+            pub = item.findtext("pubDate", "")
+            date_str = ""
+            try:
+                date_str = parsedate_to_datetime(pub).strftime("%Y-%m-%d")
+            except Exception:
+                pass
+            if title:
+                extraits.append(f"[{date_str}] {title}")
         return "\n".join(extraits)
     except Exception as e:
-        logger.error(f"[macro/tavily] {e}")
+        logger.error(f"[macro/rss] {e}")
         return ""
 
 
-async def fetch_narratif(client: TavilyClient, loop) -> dict[str, str]:
+async def fetch_narratif(loop) -> dict[str, str]:
     results = {}
-    for cle, query in QUERIES_NARRATIF.items():
-        results[cle] = await loop.run_in_executor(None, _fetch_tavily, client, query)
+    for cle, query in QUERIES_RSS.items():
+        results[cle] = await loop.run_in_executor(None, _fetch_rss_macro, query)
     return results
 
 
 # ── Fonction principale ───────────────────────────────────────────────────────
 
-async def fetch_macro(client: TavilyClient) -> MacroData:
+async def fetch_macro() -> MacroData:
     loop = asyncio.get_event_loop()
     indicateurs, narratif = await asyncio.gather(
         fetch_indicateurs(loop),
-        fetch_narratif(client, loop),
+        fetch_narratif(loop),
     )
     macro = MacroData(
         indicateurs=indicateurs,

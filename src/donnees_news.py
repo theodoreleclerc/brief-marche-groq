@@ -6,29 +6,13 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from email.utils import parsedate_to_datetime
 import yfinance as yf
-from tavily import TavilyClient
+from ddgs import DDGS
 from src.state import TickerState
 
 logger = logging.getLogger(__name__)
 
 NEWS_MAX_AGE_DAYS = 7
 NEWS_MAX_RESULTS = 5
-
-# Sources financières prioritaires — même approche que le brief tech
-FINANCIAL_DOMAINS = [
-    "reuters.com",
-    "bloomberg.com",
-    "wsj.com",
-    "cnbc.com",
-    "ft.com",
-    "marketwatch.com",
-    "seekingalpha.com",
-    "lesechos.fr",
-    "latribune.fr",
-    "boursorama.com",
-    "boursier.com",
-    "barrons.com",
-]
 
 
 # ── Source 1 : yfinance (taggé par ticker) ───────────────────────────────────
@@ -65,34 +49,26 @@ def _fetch_yfinance_news(ticker: str) -> list[dict]:
     return results
 
 
-# ── Source 2 : Tavily sur sources financières ─────────────────────────────────
+# ── Source 2 : DuckDuckGo News (remplace Tavily) ─────────────────────────────
 
-def _fetch_tavily_news(ticker: TickerState, client: TavilyClient) -> list[dict]:
-    query = f"{ticker.nom} {ticker.ticker} résultats annonce actualité financière"
+def _fetch_ddg_news(ticker: TickerState) -> list[dict]:
+    query = f"{ticker.nom} {ticker.ticker} bourse actualité financière résultats"
     try:
-        response = client.search(
-            query=query,
-            max_results=4,
-            search_depth="advanced",
-            topic="news",
-            days=3,
-            include_domains=FINANCIAL_DOMAINS,
-        )
         results = []
-        for r in response.get("results", []):
+        for r in DDGS().news(query, max_results=6):
             titre = r.get("title", "")
             if not titre:
                 continue
             results.append({
                 "titre": titre,
                 "url": r.get("url", ""),
-                "extrait": r.get("content", "")[:400],
+                "extrait": r.get("body", "")[:400],
                 "source": r.get("source", ""),
-                "date": r.get("published_date", "")[:10],
+                "date": r.get("date", "")[:10],
             })
         return results
     except Exception as e:
-        logger.warning(f"[{ticker.ticker}] Tavily news: {e}")
+        logger.warning(f"[{ticker.ticker}] DuckDuckGo news: {e}")
         return []
 
 
@@ -134,18 +110,18 @@ def _fetch_google_news_rss(nom: str) -> list[dict]:
 
 # ── Combinaison des sources ───────────────────────────────────────────────────
 
-def _fetch_news_sync(ticker: TickerState, client: TavilyClient) -> TickerState:
+def _fetch_news_sync(ticker: TickerState) -> TickerState:
     vus = set()
     news = []
 
-    # Source 1 : yfinance
+    # Source 1 : yfinance (ticker-specific, très fiable)
     for n in _fetch_yfinance_news(ticker.ticker):
         if n["url"] not in vus:
             vus.add(n["url"])
             news.append(n)
 
-    # Source 2 : Tavily sources financières (complète yfinance)
-    for n in _fetch_tavily_news(ticker, client):
+    # Source 2 : DuckDuckGo (remplace Tavily, gratuit, sans limite)
+    for n in _fetch_ddg_news(ticker):
         if n["url"] not in vus:
             vus.add(n["url"])
             news.append(n)
@@ -158,15 +134,15 @@ def _fetch_news_sync(ticker: TickerState, client: TavilyClient) -> TickerState:
                 vus.add(n["url"])
                 news.append(n)
 
-    ticker.news = news[:NEWS_MAX_RESULTS + 3]  # garder un peu plus pour Groq
+    ticker.news = news[:NEWS_MAX_RESULTS + 3]
     return ticker
 
 
-async def fetch_news_ticker(client: TavilyClient, ticker: TickerState) -> TickerState:
+async def fetch_news_ticker(ticker: TickerState) -> TickerState:
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, lambda: _fetch_news_sync(ticker, client))
+    return await loop.run_in_executor(None, lambda: _fetch_news_sync(ticker))
 
 
-async def fetch_news_selection(client: TavilyClient, tickers: list[TickerState]) -> list[TickerState]:
-    tasks = [fetch_news_ticker(client, t) for t in tickers]
+async def fetch_news_selection(tickers: list[TickerState]) -> list[TickerState]:
+    tasks = [fetch_news_ticker(t) for t in tickers]
     return await asyncio.gather(*tasks)

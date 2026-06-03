@@ -18,8 +18,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 load_dotenv(Path(__file__).parent.parent / ".env")
 
-from tavily import TavilyClient
-
 from src.state import BriefState
 from src.univers import charger_univers, charger_positions
 from src.donnees_marche import fetch_prix_univers
@@ -52,9 +50,6 @@ async def run(session: str, dry_run: bool, force: bool):
         return
 
     brief = BriefState(date=aujourd_hui, session=session, dry_run=dry_run)
-
-    import os
-    tavily_client = TavilyClient(api_key=os.environ["TAVILY_API_KEY"])
 
     univers = charger_univers()
     positions = charger_positions()
@@ -130,7 +125,7 @@ async def run(session: str, dry_run: bool, force: bool):
     # ── Étape 3 : Fetch news ciblé ────────────────────────────────────────────
     selection_news = deduire_selection(brief)
     logger.info(f"Fetch news ({len(selection_news)} valeurs)...")
-    selection_avec_news = await fetch_news_selection(tavily_client, selection_news)
+    selection_avec_news = await fetch_news_selection(selection_news)
 
     news_map = {t.ticker: t.news for t in selection_avec_news}
     toutes_listes = (
@@ -145,7 +140,7 @@ async def run(session: str, dry_run: bool, force: bool):
 
     # ── Étape 4 : Macro ───────────────────────────────────────────────────────
     logger.info("Fetch données macro...")
-    brief.macro = await fetch_macro(tavily_client)
+    brief.macro = await fetch_macro()
 
     # ── Étape 5 : Synthèse Gemini ─────────────────────────────────────────────
     logger.info("Rédaction de la synthèse (Gemini)...")
