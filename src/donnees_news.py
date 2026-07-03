@@ -52,6 +52,7 @@ def _fetch_yfinance_news(ticker: str) -> list[dict]:
 # ── Source 2 : DuckDuckGo News (remplace Tavily) ─────────────────────────────
 
 def _fetch_ddg_news(ticker: TickerState) -> list[dict]:
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=NEWS_MAX_AGE_HOURS)
     query = f"{ticker.nom} {ticker.ticker} bourse actualité financière résultats"
     try:
         results = []
@@ -59,12 +60,22 @@ def _fetch_ddg_news(ticker: TickerState) -> list[dict]:
             titre = r.get("title", "")
             if not titre:
                 continue
+            date_str = r.get("date", "")
+            if date_str:
+                try:
+                    pub_dt = datetime.fromisoformat(date_str.replace("Z", "+00:00"))
+                    if pub_dt.tzinfo is None:
+                        pub_dt = pub_dt.replace(tzinfo=timezone.utc)
+                    if pub_dt < cutoff:
+                        continue
+                except ValueError:
+                    pass
             results.append({
                 "titre": titre,
                 "url": r.get("url", ""),
                 "extrait": r.get("body", "")[:400],
                 "source": r.get("source", ""),
-                "date": r.get("date", "")[:10],
+                "date": date_str[:10],
             })
         return results
     except Exception as e:
